@@ -708,11 +708,14 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
 
             # Build two-column vertical card for this product
             product_html += f"""
-<table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:4px;margin-bottom:16px;background-color:#ffffff;">
-    <tr><td colspan="2" style="background-color:#edf2f7;padding:12px;font-size:16px;font-weight:700;color:#1a365d;border-bottom:2px solid #2c5282;">{desc}</td></tr>"""
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;background-color:#ffffff;">
+    <tr><td style="background-color:#edf2f7;padding:12px;font-size:16px;font-weight:700;color:#1a365d;border-bottom:2px solid #2c5282;">{desc}</td></tr>"""
             if img_html:
                 product_html += f"""
-    <tr><td colspan="2" style="text-align:center;padding:14px;background-color:#ffffff;">{img_html}</td></tr>"""
+    <tr><td style="text-align:center;padding:14px;background-color:#ffffff;">{img_html}</td></tr>"""
+            product_html += f"""
+    <tr><td style="padding:0;text-align:center;">
+    <table cellpadding="0" cellspacing="0" style="margin:0 auto;border:1px solid #e2e8f0;border-radius:4px;">"""
 
             # Build two-column field rows — label left, value right
             fields = [
@@ -732,11 +735,13 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
                 if value:
                     product_html += f"""
     <tr>
-        <td style="padding:8px 12px;border-bottom:1px solid #edf2f7;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;width:130px;vertical-align:middle;text-align:center;">{label}</td>
-        <td style="padding:8px 12px;border-bottom:1px solid #edf2f7;font-size:13px;color:#333;vertical-align:middle;text-align:center;">{value}</td>
+        <td style="padding:6px 12px;border-bottom:1px solid #edf2f7;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;vertical-align:middle;text-align:left;">{label}</td>
+        <td style="padding:6px 12px;border-bottom:1px solid #edf2f7;font-size:13px;color:#333;vertical-align:middle;text-align:left;">{value}</td>
     </tr>"""
 
             product_html += """
+    </table>
+    </td></tr>
 </table>
 """
 
