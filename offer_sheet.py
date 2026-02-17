@@ -706,35 +706,35 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
                         attachments.append((fname, raw, mime))
                         spec_note = f"<span style='color:#2c5282;font-weight:600;'>&#128196; Attached</span>"
 
-            # Build centered vertical card for this product
+            # Build two-column vertical card for this product
             product_html += f"""
-<table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:4px;margin-bottom:16px;">
-    <tr><td style="background-color:#edf2f7;padding:12px;font-size:16px;font-weight:700;color:#1a365d;text-align:center;border-bottom:2px solid #2c5282;">{desc}</td></tr>"""
+<table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:4px;margin-bottom:16px;background-color:#ffffff;">
+    <tr><td colspan="2" style="background-color:#edf2f7;padding:12px;font-size:16px;font-weight:700;color:#1a365d;border-bottom:2px solid #2c5282;">{desc}</td></tr>"""
             if img_html:
                 product_html += f"""
-    <tr><td style="text-align:center;padding:14px;background-color:#fafafa;">{img_html}</td></tr>"""
+    <tr><td colspan="2" style="text-align:center;padding:14px;background-color:#ffffff;">{img_html}</td></tr>"""
 
-            # Build centered field rows — only show non-empty fields
+            # Build two-column field rows — label left, value right
             fields = [
-                ("Item #", item_num),
-                ("Vendor / Brand", vendor_brand),
-                ("Pack", pack),
-                ("Net Weight", case_wt),
-                ("Ti / Hi", ti_hi),
-                ("Dating", dating),
-                ("Cases Available", cases_avail),
-                ("Price / Lb", price_lb_str),
-                ("Price / Case", price_case_str),
-                ("Spec Sheet", spec_note),
-                ("Notes", notes),
+                ("ITEM #", item_num),
+                ("VENDOR / BRAND", vendor_brand),
+                ("PACK", pack),
+                ("NET WEIGHT", case_wt),
+                ("TI / HI", ti_hi),
+                ("DATING", dating),
+                ("CASES AVAILABLE", cases_avail),
+                ("PRICE / LB", price_lb_str),
+                ("PRICE / CASE", price_case_str),
+                ("SPEC SHEET", spec_note),
+                ("NOTES", notes),
             ]
             for label, value in fields:
                 if value:
                     product_html += f"""
-    <tr><td style="text-align:center;padding:6px 10px;border-bottom:1px solid #edf2f7;">
-        <span style="font-size:9px;font-weight:600;color:#2c5282;text-transform:uppercase;">{label}</span><br/>
-        <span style="font-size:13px;color:#333;">{value}</span>
-    </td></tr>"""
+    <tr>
+        <td style="padding:8px 12px;border-bottom:1px solid #edf2f7;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;width:130px;vertical-align:middle;">{label}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #edf2f7;font-size:13px;color:#333;vertical-align:middle;">{value}</td>
+    </tr>"""
 
             product_html += """
 </table>
