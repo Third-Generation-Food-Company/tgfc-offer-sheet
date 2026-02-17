@@ -1,0 +1,7 @@
+.env
+__pycache__/
+*.pyc
+token_cache.bin
+.streamlit/secrets.toml
+offer_sheets/
+.DS_Store

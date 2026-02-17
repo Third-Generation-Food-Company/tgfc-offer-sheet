@@ -1,0 +1,747 @@
+"""TGFC PO Log Dashboard - Live data from SharePoint."""
+
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+from datetime import date
+from auth import get_access_token
+from data_loader import load_data
+from utils import format_currency, format_pct, format_number
+
+# ---------------------------------------------------------------------------
+# Page config
+# ---------------------------------------------------------------------------
+st.set_page_config(
+    page_title="TGFC Dashboard",
+    page_icon=":chart_with_upwards_trend:",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# Custom CSS for KPI cards
+st.markdown("""
+<style>
+    .kpi-card {
+        background: #f7fafc;
+        border-left: 4px solid #2c5282;
+        padding: 12px 16px;
+        border-radius: 4px;
+        margin-bottom: 8px;
+    }
+    .kpi-label { font-size: 12px; color: #666; margin-bottom: 2px; }
+    .kpi-value { font-size: 24px; font-weight: 700; color: #1a365d; }
+    .kpi-sub { font-size: 11px; color: #888; }
+</style>
+""", unsafe_allow_html=True)
+
+
+def kpi_card(label, value, sub=""):
+    """Render a KPI metric card."""
+    html = f"""
+    <div class="kpi-card">
+        <div class="kpi-label">{label}</div>
+        <div class="kpi-value">{value}</div>
+        <div class="kpi-sub">{sub}</div>
+    </div>
+    """
+    st.markdown(html, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------------
+st.sidebar.title("TGFC Dashboard")
+
+token = get_access_token()
+if not token:
+    st.stop()
+
+# ---------------------------------------------------------------------------
+# Load data
+# ---------------------------------------------------------------------------
+df = load_data(token)
+st.sidebar.success(f"Connected - {len(df)} line items loaded")
+
+# ---------------------------------------------------------------------------
+# Main page header & filters
+# ---------------------------------------------------------------------------
+st.title("TGFC Dashboard")
+
+# Refresh button in sidebar
+if st.sidebar.button("Refresh Data"):
+    st.cache_data.clear()
+    st.rerun()
+
+# Filter bar on main page
+with st.expander("Filters", expanded=True):
+    # Row 1: Sheet/Year and Date Range
+    fc1, fc2, fc3 = st.columns([1, 1, 1])
+    with fc1:
+        if "_sheet" in df.columns:
+            sheets = sorted(df["_sheet"].unique(), reverse=True)
+            sel_sheets = st.multiselect("PO Log Year (Sheet)", sheets, default=sheets)
+            if sel_sheets:
+                df = df[df["_sheet"].isin(sel_sheets)].copy()
+
+    with fc2:
+        from datetime import date, timedelta
+        from dateutil.relativedelta import relativedelta
+
+        dates = df["date_parsed"].dropna()
+        if len(dates) > 0:
+            min_date = dates.min().date()
+            max_date = dates.max().date()
+            today = date.today()
+
+            quick_range = st.selectbox("Quick Date Range", [
+                "All Time",
+                "Last Month",
+                "Last Quarter",
+                "Last Year",
+                "Custom",
+            ], key="quick_date")
+
+            if quick_range == "Last Month":
+                first_of_this_month = today.replace(day=1)
+                end_dt = first_of_this_month - timedelta(days=1)
+                start_dt = end_dt.replace(day=1)
+            elif quick_range == "Last Quarter":
+                current_q_start_month = ((today.month - 1) // 3) * 3 + 1
+                q_start = today.replace(month=current_q_start_month, day=1)
+                end_dt = q_start - timedelta(days=1)
+                start_dt = (end_dt.replace(day=1) - timedelta(days=60)).replace(day=1)
+                # Align to quarter start
+                lq_start_month = ((end_dt.month - 1) // 3) * 3 + 1
+                start_dt = end_dt.replace(month=lq_start_month, day=1)
+            elif quick_range == "Last Year":
+                start_dt = date(today.year - 1, 1, 1)
+                end_dt = date(today.year - 1, 12, 31)
+            elif quick_range == "Custom":
+                date_range = st.date_input(
+                    "Date range",
+                    value=(min_date, max(max_date, today)),
+                    min_value=min_date,
+                    max_value=max(max_date, today),
+                    format="MM/DD/YYYY",
+                )
+                if isinstance(date_range, tuple) and len(date_range) == 2:
+                    start_dt, end_dt = date_range
+                else:
+                    start_dt, end_dt = min_date, max(max_date, today)
+            else:
+                start_dt, end_dt = min_date, max(max_date, today)
+
+            if quick_range != "All Time":
+                st.caption(f"{start_dt.strftime('%m/%d/%Y')} - {end_dt.strftime('%m/%d/%Y')}")
+
+            mask = df["date_parsed"].apply(
+                lambda d: pd.notna(d) and start_dt <= d.date() <= end_dt
+            )
+            df = df[mask].copy()
+
+    with fc3:
+        customers = sorted(df["customer_clean"].unique())
+        sel_customers = st.multiselect("Customer", customers, default=[])
+        if sel_customers:
+            df = df[df["customer_clean"].isin(sel_customers)].copy()
+
+    # Row 2: Vendor, Product Category, Carrier
+    fc4, fc5, fc6 = st.columns([1, 1, 1])
+    with fc4:
+        vendors = sorted(df["vendor_clean"].unique())
+        sel_vendors = st.multiselect("Vendor", vendors, default=[])
+        if sel_vendors:
+            df = df[df["vendor_clean"].isin(sel_vendors)].copy()
+
+    with fc5:
+        categories = sorted(df["product_category"].unique())
+        sel_categories = st.multiselect("Product Category", categories, default=[])
+        if sel_categories:
+            df = df[df["product_category"].isin(sel_categories)].copy()
+
+    with fc6:
+        carriers = sorted(c for c in df["carrier"].unique() if c)
+        sel_carriers = st.multiselect("Carrier", carriers, default=[])
+        if sel_carriers:
+            df = df[df["carrier"].isin(sel_carriers)].copy()
+
+st.caption(f"Showing {len(df)} line items")
+
+# ---------------------------------------------------------------------------
+# Compute metrics on filtered data
+# ---------------------------------------------------------------------------
+total_revenue = df["Total Revenue_num"].sum()
+total_cogs = df["Total COGS_num"].sum()
+total_profit = df["Profit_num"].sum()
+total_pounds = df["Pounds_num"].sum()
+total_freight = df["Freight_num"].sum()
+margin = total_profit / total_revenue if total_revenue > 0 else 0
+load_count = df["po_num"].nunique()
+
+# ---------------------------------------------------------------------------
+# Tabs
+# ---------------------------------------------------------------------------
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "Executive Overview",
+    "Customer Analysis",
+    "Product Analysis",
+    "Vendor Analysis",
+    "Period Comparison",
+])
+
+# ============================= TAB 1: EXECUTIVE OVERVIEW ===================
+with tab1:
+    st.header("Executive Overview")
+
+    # KPI row
+    c1, c2, c3, c4, c5 = st.columns(5)
+    with c1:
+        kpi_card("Total Revenue", format_currency(total_revenue))
+    with c2:
+        kpi_card("Total Profit", format_currency(total_profit))
+    with c3:
+        kpi_card("Margin", format_pct(margin))
+    with c4:
+        kpi_card("Pounds Shipped", format_number(total_pounds))
+    with c5:
+        kpi_card("Unique POs", format_number(load_count))
+
+    st.markdown("---")
+
+    # Monthly revenue & profit chart
+    monthly = df.dropna(subset=["month"]).groupby(["month", "month_label"]).agg(
+        revenue=("Total Revenue_num", "sum"),
+        profit=("Profit_num", "sum"),
+    ).reset_index().sort_values("month")
+
+    if len(monthly) > 0:
+        fig_monthly = go.Figure()
+        fig_monthly.add_trace(go.Bar(
+            x=monthly["month_label"], y=monthly["revenue"],
+            name="Revenue", marker_color="#2c5282",
+        ))
+        fig_monthly.add_trace(go.Bar(
+            x=monthly["month_label"], y=monthly["profit"],
+            name="Profit", marker_color="#48bb78",
+        ))
+        fig_monthly.update_layout(
+            title="Revenue & Profit by Month",
+            barmode="group", height=350,
+            yaxis_tickformat="$,.0f",
+            margin=dict(t=40, b=30),
+        )
+        st.plotly_chart(fig_monthly, use_container_width=True)
+
+    # Margin trend
+    if len(monthly) > 0:
+        monthly["margin"] = monthly["profit"] / monthly["revenue"].where(
+            monthly["revenue"] > 0, 1
+        )
+        fig_margin = px.line(
+            monthly, x="month_label", y="margin",
+            title="Margin Trend by Month",
+            markers=True,
+        )
+        fig_margin.update_layout(
+            yaxis_tickformat=".1%", height=280,
+            margin=dict(t=40, b=30),
+        )
+        fig_margin.update_traces(line_color="#2c5282")
+        st.plotly_chart(fig_margin, use_container_width=True)
+
+    # Top 5 customers and vendors side by side
+    col_left, col_right = st.columns(2)
+    with col_left:
+        cust_top = df.groupby("customer_clean").agg(
+            revenue=("Total Revenue_num", "sum"),
+        ).nlargest(5, "revenue").reset_index()
+        if len(cust_top) > 0:
+            fig_cust = px.bar(
+                cust_top, y="customer_clean", x="revenue",
+                orientation="h", title="Top 5 Customers by Revenue",
+                color_discrete_sequence=["#2c5282"],
+            )
+            fig_cust.update_layout(
+                yaxis=dict(autorange="reversed"),
+                xaxis_tickformat="$,.0f", height=280,
+                margin=dict(t=40, b=20),
+                yaxis_title="",
+            )
+            st.plotly_chart(fig_cust, use_container_width=True)
+
+    with col_right:
+        vend_top = df.groupby("vendor_clean").agg(
+            revenue=("Total Revenue_num", "sum"),
+        ).nlargest(5, "revenue").reset_index()
+        if len(vend_top) > 0:
+            fig_vend = px.bar(
+                vend_top, y="vendor_clean", x="revenue",
+                orientation="h", title="Top 5 Vendors by Revenue",
+                color_discrete_sequence=["#48bb78"],
+            )
+            fig_vend.update_layout(
+                yaxis=dict(autorange="reversed"),
+                xaxis_tickformat="$,.0f", height=280,
+                margin=dict(t=40, b=20),
+                yaxis_title="",
+            )
+            st.plotly_chart(fig_vend, use_container_width=True)
+
+
+# ============================= TAB 2: CUSTOMER ANALYSIS ====================
+with tab2:
+    st.header("Customer Analysis")
+
+    # Summary table
+    cust_agg = df.groupby("customer_clean").agg(
+        revenue=("Total Revenue_num", "sum"),
+        cogs=("Total COGS_num", "sum"),
+        profit=("Profit_num", "sum"),
+        pounds=("Pounds_num", "sum"),
+        loads=("po_num", "nunique"),
+        freight=("Freight_num", "sum"),
+    ).reset_index()
+    cust_agg["margin"] = cust_agg["profit"] / cust_agg["revenue"].where(
+        cust_agg["revenue"] > 0, 1
+    )
+    cust_agg["avg_rev_per_load"] = cust_agg["revenue"] / cust_agg["loads"].where(
+        cust_agg["loads"] > 0, 1
+    )
+    cust_agg = cust_agg.sort_values("revenue", ascending=False)
+
+    # Display table
+    display_df = cust_agg[["customer_clean", "revenue", "profit", "margin", "pounds", "loads", "avg_rev_per_load"]].copy()
+    display_df.columns = ["Customer", "Revenue", "Profit", "Margin", "Pounds", "Loads", "Avg Rev/Load"]
+    display_df["Revenue"] = display_df["Revenue"].apply(format_currency)
+    display_df["Profit"] = display_df["Profit"].apply(format_currency)
+    display_df["Margin"] = display_df["Margin"].apply(format_pct)
+    display_df["Pounds"] = display_df["Pounds"].apply(format_number)
+    display_df["Avg Rev/Load"] = display_df["Avg Rev/Load"].apply(format_currency)
+    st.dataframe(display_df, hide_index=True, use_container_width=True)
+
+    # Drill-down
+    st.markdown("---")
+    selected_cust = st.selectbox(
+        "Select a customer for detailed view:",
+        options=[""] + list(cust_agg["customer_clean"]),
+        key="cust_drill",
+    )
+
+    if selected_cust:
+        cust_df = df[df["customer_clean"] == selected_cust]
+        st.subheader(f"Detail: {selected_cust}")
+
+        # KPIs for selected customer
+        c_rev = cust_df["Total Revenue_num"].sum()
+        c_profit = cust_df["Profit_num"].sum()
+        c_margin = c_profit / c_rev if c_rev > 0 else 0
+        c_pounds = cust_df["Pounds_num"].sum()
+
+        kc1, kc2, kc3, kc4 = st.columns(4)
+        with kc1:
+            kpi_card("Revenue", format_currency(c_rev))
+        with kc2:
+            kpi_card("Profit", format_currency(c_profit))
+        with kc3:
+            kpi_card("Margin", format_pct(c_margin))
+        with kc4:
+            kpi_card("Pounds", format_number(c_pounds))
+
+        # Monthly trend for this customer
+        cust_monthly = cust_df.dropna(subset=["month"]).groupby(
+            ["month", "month_label"]
+        ).agg(
+            revenue=("Total Revenue_num", "sum"),
+            profit=("Profit_num", "sum"),
+        ).reset_index().sort_values("month")
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            if len(cust_monthly) > 0:
+                fig_cm = go.Figure()
+                fig_cm.add_trace(go.Bar(
+                    x=cust_monthly["month_label"], y=cust_monthly["revenue"],
+                    name="Revenue", marker_color="#2c5282",
+                ))
+                fig_cm.add_trace(go.Bar(
+                    x=cust_monthly["month_label"], y=cust_monthly["profit"],
+                    name="Profit", marker_color="#48bb78",
+                ))
+                fig_cm.update_layout(
+                    title=f"{selected_cust} - Monthly Trend",
+                    barmode="group", height=300,
+                    yaxis_tickformat="$,.0f",
+                    margin=dict(t=40, b=30),
+                )
+                st.plotly_chart(fig_cm, use_container_width=True)
+
+        with col_b:
+            # Product mix donut
+            prod_mix = cust_df.groupby("product_category").agg(
+                revenue=("Total Revenue_num", "sum"),
+            ).reset_index()
+            if len(prod_mix) > 0:
+                fig_donut = px.pie(
+                    prod_mix, values="revenue", names="product_category",
+                    title=f"{selected_cust} - Product Mix",
+                    hole=0.45,
+                )
+                fig_donut.update_layout(height=300, margin=dict(t=40, b=20))
+                st.plotly_chart(fig_donut, use_container_width=True)
+
+        # Vendor breakdown for this customer
+        vend_break = cust_df.groupby("vendor_clean").agg(
+            revenue=("Total Revenue_num", "sum"),
+            profit=("Profit_num", "sum"),
+            loads=("po_num", "nunique"),
+        ).reset_index().sort_values("revenue", ascending=False)
+        vend_break["margin"] = vend_break["profit"] / vend_break["revenue"].where(
+            vend_break["revenue"] > 0, 1
+        )
+        vb_display = vend_break.copy()
+        vb_display.columns = ["Vendor", "Revenue", "Profit", "Loads", "Margin"]
+        vb_display["Revenue"] = vb_display["Revenue"].apply(format_currency)
+        vb_display["Profit"] = vb_display["Profit"].apply(format_currency)
+        vb_display["Margin"] = vb_display["Margin"].apply(format_pct)
+        st.markdown(f"**Vendor Breakdown for {selected_cust}**")
+        st.dataframe(vb_display, hide_index=True, use_container_width=True)
+
+
+# ============================= TAB 3: PRODUCT ANALYSIS =====================
+with tab3:
+    st.header("Product Analysis")
+
+    # Product category summary
+    prod_agg = df.groupby("product_category").agg(
+        revenue=("Total Revenue_num", "sum"),
+        profit=("Profit_num", "sum"),
+        pounds=("Pounds_num", "sum"),
+        loads=("po_num", "nunique"),
+    ).reset_index()
+    prod_agg["margin"] = prod_agg["profit"] / prod_agg["revenue"].where(
+        prod_agg["revenue"] > 0, 1
+    )
+    prod_agg["pct_revenue"] = prod_agg["revenue"] / total_revenue if total_revenue > 0 else 0
+    prod_agg = prod_agg.sort_values("revenue", ascending=False)
+
+    col_l, col_r = st.columns(2)
+    with col_l:
+        # Revenue donut
+        fig_prod_pie = px.pie(
+            prod_agg, values="revenue", names="product_category",
+            title="Revenue by Product Category",
+            hole=0.45,
+        )
+        fig_prod_pie.update_layout(height=350, margin=dict(t=40, b=20))
+        st.plotly_chart(fig_prod_pie, use_container_width=True)
+
+    with col_r:
+        # Margin comparison bar
+        fig_prod_margin = px.bar(
+            prod_agg.sort_values("margin", ascending=True),
+            y="product_category", x="margin",
+            orientation="h",
+            title="Margin by Product Category",
+            color="margin",
+            color_continuous_scale=["#fc8181", "#f6e05e", "#48bb78"],
+        )
+        fig_prod_margin.update_layout(
+            xaxis_tickformat=".0%", height=350,
+            margin=dict(t=40, b=20),
+            yaxis_title="",
+            coloraxis_showscale=False,
+        )
+        st.plotly_chart(fig_prod_margin, use_container_width=True)
+
+    # Product summary table
+    pd_display = prod_agg[["product_category", "revenue", "profit", "margin", "pounds", "loads"]].copy()
+    pd_display.columns = ["Category", "Revenue", "Profit", "Margin", "Pounds", "Loads"]
+    pd_display["Revenue"] = pd_display["Revenue"].apply(format_currency)
+    pd_display["Profit"] = pd_display["Profit"].apply(format_currency)
+    pd_display["Margin"] = pd_display["Margin"].apply(format_pct)
+    pd_display["Pounds"] = pd_display["Pounds"].apply(format_number)
+    st.dataframe(pd_display, hide_index=True, use_container_width=True)
+
+    # Volume by category
+    fig_vol = px.bar(
+        prod_agg.sort_values("pounds", ascending=True),
+        y="product_category", x="pounds",
+        orientation="h",
+        title="Volume (Pounds) by Product Category",
+        color_discrete_sequence=["#2c5282"],
+    )
+    fig_vol.update_layout(
+        xaxis_tickformat=",.0f", height=300,
+        margin=dict(t=40, b=20),
+        yaxis_title="",
+    )
+    st.plotly_chart(fig_vol, use_container_width=True)
+
+    # Drill-down by category
+    st.markdown("---")
+    selected_cat = st.selectbox(
+        "Select a category for item-level detail:",
+        options=[""] + list(prod_agg["product_category"]),
+        key="cat_drill",
+    )
+
+    if selected_cat:
+        cat_df = df[df["product_category"] == selected_cat]
+        item_agg = cat_df.groupby("item_desc").agg(
+            revenue=("Total Revenue_num", "sum"),
+            profit=("Profit_num", "sum"),
+            pounds=("Pounds_num", "sum"),
+            loads=("po_num", "nunique"),
+        ).reset_index()
+        item_agg["margin"] = item_agg["profit"] / item_agg["revenue"].where(
+            item_agg["revenue"] > 0, 1
+        )
+        item_agg = item_agg.sort_values("revenue", ascending=False)
+        it_display = item_agg.copy()
+        it_display.columns = ["Item", "Revenue", "Profit", "Pounds", "Loads", "Margin"]
+        it_display["Revenue"] = it_display["Revenue"].apply(format_currency)
+        it_display["Profit"] = it_display["Profit"].apply(format_currency)
+        it_display["Pounds"] = it_display["Pounds"].apply(format_number)
+        it_display["Margin"] = it_display["Margin"].apply(format_pct)
+        st.subheader(f"Items in: {selected_cat}")
+        st.dataframe(it_display, hide_index=True, use_container_width=True)
+
+
+# ============================= TAB 4: VENDOR ANALYSIS ======================
+with tab4:
+    st.header("Vendor Analysis")
+
+    # Vendor summary
+    vend_agg = df.groupby("vendor_clean").agg(
+        revenue=("Total Revenue_num", "sum"),
+        cogs=("Total COGS_num", "sum"),
+        profit=("Profit_num", "sum"),
+        pounds=("Pounds_num", "sum"),
+        loads=("po_num", "nunique"),
+    ).reset_index()
+    vend_agg["margin"] = vend_agg["profit"] / vend_agg["revenue"].where(
+        vend_agg["revenue"] > 0, 1
+    )
+    vend_agg = vend_agg.sort_values("revenue", ascending=False)
+
+    # Vendor table
+    vd_display = vend_agg[["vendor_clean", "revenue", "profit", "margin", "pounds", "loads"]].copy()
+    vd_display.columns = ["Vendor", "Revenue", "Profit", "Margin", "Pounds", "Loads"]
+    vd_display["Revenue"] = vd_display["Revenue"].apply(format_currency)
+    vd_display["Profit"] = vd_display["Profit"].apply(format_currency)
+    vd_display["Margin"] = vd_display["Margin"].apply(format_pct)
+    vd_display["Pounds"] = vd_display["Pounds"].apply(format_number)
+    st.dataframe(vd_display, hide_index=True, use_container_width=True)
+
+    # Margin comparison
+    fig_vend_margin = px.bar(
+        vend_agg.sort_values("margin", ascending=True),
+        y="vendor_clean", x="margin",
+        orientation="h",
+        title="Margin by Vendor",
+        color="margin",
+        color_continuous_scale=["#fc8181", "#f6e05e", "#48bb78"],
+    )
+    fig_vend_margin.update_layout(
+        xaxis_tickformat=".0%", height=300,
+        margin=dict(t=40, b=20),
+        yaxis_title="",
+        coloraxis_showscale=False,
+    )
+    st.plotly_chart(fig_vend_margin, use_container_width=True)
+
+    # Drill-down by vendor
+    st.markdown("---")
+    selected_vend = st.selectbox(
+        "Select a vendor for detailed view:",
+        options=[""] + list(vend_agg["vendor_clean"]),
+        key="vend_drill",
+    )
+
+    if selected_vend:
+        vend_df = df[df["vendor_clean"] == selected_vend]
+        st.subheader(f"Detail: {selected_vend}")
+
+        # KPIs
+        v_rev = vend_df["Total Revenue_num"].sum()
+        v_profit = vend_df["Profit_num"].sum()
+        v_margin = v_profit / v_rev if v_rev > 0 else 0
+        v_pounds = vend_df["Pounds_num"].sum()
+
+        vc1, vc2, vc3, vc4 = st.columns(4)
+        with vc1:
+            kpi_card("Revenue", format_currency(v_rev))
+        with vc2:
+            kpi_card("Profit", format_currency(v_profit))
+        with vc3:
+            kpi_card("Margin", format_pct(v_margin))
+        with vc4:
+            kpi_card("Pounds", format_number(v_pounds))
+
+        # Customer distribution for this vendor
+        cust_break = vend_df.groupby("customer_clean").agg(
+            revenue=("Total Revenue_num", "sum"),
+            profit=("Profit_num", "sum"),
+            loads=("po_num", "nunique"),
+        ).reset_index().sort_values("revenue", ascending=False)
+        cust_break["margin"] = cust_break["profit"] / cust_break["revenue"].where(
+            cust_break["revenue"] > 0, 1
+        )
+
+        col_va, col_vb = st.columns(2)
+        with col_va:
+            fig_vcust = px.pie(
+                cust_break, values="revenue", names="customer_clean",
+                title=f"{selected_vend} - Customer Distribution",
+                hole=0.45,
+            )
+            fig_vcust.update_layout(height=300, margin=dict(t=40, b=20))
+            st.plotly_chart(fig_vcust, use_container_width=True)
+
+        with col_vb:
+            cb_display = cust_break.copy()
+            cb_display.columns = ["Customer", "Revenue", "Profit", "Loads", "Margin"]
+            cb_display["Revenue"] = cb_display["Revenue"].apply(format_currency)
+            cb_display["Profit"] = cb_display["Profit"].apply(format_currency)
+            cb_display["Margin"] = cb_display["Margin"].apply(format_pct)
+            st.dataframe(cb_display, hide_index=True, use_container_width=True)
+
+
+# ============================= TAB 5: PERIOD COMPARISON ====================
+with tab5:
+    st.header("Period Comparison")
+
+    compare_by = st.radio(
+        "Compare by:", ["Year", "Quarter", "Month"],
+        horizontal=True, key="compare_by",
+    )
+
+    # Build period column based on selection
+    if compare_by == "Year":
+        period_col = "year"
+        df_cmp = df.dropna(subset=["year"]).copy()
+        df_cmp["_period"] = df_cmp["year"].astype(int).astype(str)
+    elif compare_by == "Quarter":
+        period_col = "quarter"
+        df_cmp = df[df["quarter"] != "Unknown"].copy()
+        df_cmp["_period"] = df_cmp["quarter"]
+    else:
+        period_col = "month_label"
+        df_cmp = df.dropna(subset=["month"]).copy()
+        df_cmp["_period"] = df_cmp["month_label"]
+
+    # Sort periods chronologically
+    if compare_by == "Year":
+        periods = sorted(df_cmp["_period"].unique())
+    elif compare_by == "Quarter":
+        periods = sorted(
+            df_cmp["_period"].unique(),
+            key=lambda x: (int(x.split()[1]), int(x[1]))
+        )
+    else:
+        periods = sorted(
+            df_cmp["_period"].unique(),
+            key=lambda x: df_cmp[df_cmp["_period"] == x]["month"].iloc[0]
+            if len(df_cmp[df_cmp["_period"] == x]) > 0 else ""
+        )
+
+    if len(periods) == 0:
+        st.info("No data available for comparison.")
+    else:
+        # Aggregate by period
+        period_agg = df_cmp.groupby("_period").agg(
+            revenue=("Total Revenue_num", "sum"),
+            profit=("Profit_num", "sum"),
+            cogs=("Total COGS_num", "sum"),
+            pounds=("Pounds_num", "sum"),
+            freight=("Freight_num", "sum"),
+            loads=("po_num", "nunique"),
+            line_items=("po_num", "count"),
+        ).reindex(periods).reset_index()
+        period_agg["margin"] = period_agg["profit"] / period_agg["revenue"].where(
+            period_agg["revenue"] > 0, 1
+        )
+        period_agg["rev_per_load"] = period_agg["revenue"] / period_agg["loads"].where(
+            period_agg["loads"] > 0, 1
+        )
+
+        # --- Side-by-side KPI cards ---
+        st.subheader("Key Metrics")
+        cols = st.columns(len(periods))
+        for i, period in enumerate(periods):
+            row = period_agg[period_agg["_period"] == period].iloc[0]
+            with cols[i]:
+                st.markdown(f"**{period}**")
+                kpi_card("Revenue", format_currency(row["revenue"]))
+                kpi_card("Profit", format_currency(row["profit"]))
+                kpi_card("Margin", format_pct(row["margin"]))
+                kpi_card("Pounds", format_number(row["pounds"]))
+                kpi_card("Loads", format_number(row["loads"]))
+                kpi_card("Avg Rev/Load", format_currency(row["rev_per_load"]))
+
+        st.markdown("---")
+
+        # --- Grouped bar charts ---
+        col_ch1, col_ch2 = st.columns(2)
+        with col_ch1:
+            fig_rev = go.Figure()
+            fig_rev.add_trace(go.Bar(
+                x=periods, y=period_agg["revenue"],
+                name="Revenue", marker_color="#2c5282",
+            ))
+            fig_rev.add_trace(go.Bar(
+                x=periods, y=period_agg["profit"],
+                name="Profit", marker_color="#48bb78",
+            ))
+            fig_rev.update_layout(
+                title="Revenue & Profit", barmode="group", height=350,
+                yaxis_tickformat="$,.0f", margin=dict(t=40, b=30),
+            )
+            st.plotly_chart(fig_rev, use_container_width=True)
+
+        with col_ch2:
+            fig_mgn = px.bar(
+                period_agg, x="_period", y="margin",
+                title="Margin Comparison",
+                color="margin",
+                color_continuous_scale=["#fc8181", "#f6e05e", "#48bb78"],
+            )
+            fig_mgn.update_layout(
+                xaxis_title="", yaxis_tickformat=".1%", height=350,
+                margin=dict(t=40, b=30), coloraxis_showscale=False,
+            )
+            st.plotly_chart(fig_mgn, use_container_width=True)
+
+        # --- Summary table ---
+        st.subheader("Summary Table")
+        tbl = period_agg[["_period", "revenue", "profit", "margin", "pounds", "loads", "rev_per_load", "freight"]].copy()
+        tbl.columns = ["Period", "Revenue", "Profit", "Margin", "Pounds", "Loads", "Avg Rev/Load", "Freight"]
+        tbl["Revenue"] = tbl["Revenue"].apply(format_currency)
+        tbl["Profit"] = tbl["Profit"].apply(format_currency)
+        tbl["Margin"] = tbl["Margin"].apply(format_pct)
+        tbl["Pounds"] = tbl["Pounds"].apply(format_number)
+        tbl["Avg Rev/Load"] = tbl["Avg Rev/Load"].apply(format_currency)
+        tbl["Freight"] = tbl["Freight"].apply(format_currency)
+        st.dataframe(tbl, hide_index=True, use_container_width=True)
+
+        # --- Top customers by period ---
+        st.markdown("---")
+        st.subheader("Top 5 Customers by Period")
+        cust_cols = st.columns(len(periods))
+        for i, period in enumerate(periods):
+            p_df = df_cmp[df_cmp["_period"] == period]
+            top_c = p_df.groupby("customer_clean").agg(
+                revenue=("Total Revenue_num", "sum"),
+                profit=("Profit_num", "sum"),
+            ).nlargest(5, "revenue").reset_index()
+            top_c["margin"] = top_c["profit"] / top_c["revenue"].where(
+                top_c["revenue"] > 0, 1
+            )
+            with cust_cols[i]:
+                st.markdown(f"**{period}**")
+                for _, r in top_c.iterrows():
+                    st.markdown(
+                        f"- **{r['customer_clean']}**: {format_currency(r['revenue'])} "
+                        f"({format_pct(r['margin'])})"
+                    )
