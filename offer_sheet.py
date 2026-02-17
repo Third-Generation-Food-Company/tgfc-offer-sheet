@@ -706,15 +706,19 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
                         attachments.append((fname, raw, mime))
                         spec_note = f"<span style='color:#2c5282;font-weight:600;'>&#128196; Attached</span>"
 
-            # Build two-column vertical card for this product
+            # Build product card: centered header + image, then centered data table
             product_html += f"""
-<table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;margin-bottom:16px;background-color:#ffffff;">
-    <tr><td colspan="2" style="background-color:#edf2f7;padding:10px 12px;font-size:15px;font-weight:700;color:#1a365d;border-bottom:2px solid #2c5282;">{desc}</td></tr>"""
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;background-color:#ffffff;">
+    <tr><td style="text-align:center;padding:10px 12px;font-size:15px;font-weight:700;color:#1a365d;background-color:#edf2f7;border-bottom:2px solid #2c5282;">{desc}</td></tr>"""
             if img_html:
                 product_html += f"""
-    <tr><td colspan="2" style="text-align:center;padding:12px;background-color:#ffffff;">{img_html}</td></tr>"""
+    <tr><td style="text-align:center;padding:12px;">{img_html}</td></tr>"""
 
-            # Build two-column field rows — label left, value right
+            # Data table — centered under image, left-justified content
+            product_html += f"""
+    <tr><td style="text-align:center;padding:0 12px 12px;">
+        <table cellpadding="0" cellspacing="0" style="margin:0 auto;border:1px solid #e2e8f0;">"""
+
             fields = [
                 ("ITEM #", item_num),
                 ("VENDOR / BRAND", vendor_brand),
@@ -731,12 +735,14 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
             for label, value in fields:
                 if value:
                     product_html += f"""
-    <tr>
-        <td style="padding:8px 14px;border-bottom:1px solid #edf2f7;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;width:140px;vertical-align:middle;">{label}</td>
-        <td style="padding:8px 14px;border-bottom:1px solid #edf2f7;font-size:13px;color:#333;vertical-align:middle;">{value}</td>
-    </tr>"""
+            <tr>
+                <td style="padding:8px 14px;border-bottom:1px solid #edf2f7;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;vertical-align:middle;">{label}</td>
+                <td style="padding:8px 14px;border-bottom:1px solid #edf2f7;font-size:13px;color:#333;vertical-align:middle;">{value}</td>
+            </tr>"""
 
             product_html += """
+        </table>
+    </td></tr>
 </table>
 """
 
