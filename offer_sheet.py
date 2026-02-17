@@ -732,8 +732,8 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
                 if value:
                     product_html += f"""
     <tr>
-        <td style="padding:8px 12px;border-bottom:1px solid #edf2f7;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;width:130px;vertical-align:middle;">{label}</td>
-        <td style="padding:8px 12px;border-bottom:1px solid #edf2f7;font-size:13px;color:#333;vertical-align:middle;">{value}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #edf2f7;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;width:130px;vertical-align:middle;text-align:center;">{label}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #edf2f7;font-size:13px;color:#333;vertical-align:middle;text-align:center;">{value}</td>
     </tr>"""
 
             product_html += """
