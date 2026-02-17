@@ -2,28 +2,28 @@
 
 import msal
 import streamlit as st
-from config import CLIENT_ID, TENANT_ID, AUTHORITY, SCOPES, TOKEN_CACHE_FILE
+from config import CLIENT_ID, TENANT_ID, AUTHORITY, SCOPES
 
 
 def _build_cache():
-    """Load or create a persistent token cache."""
+    """Load or create a per-session token cache."""
     cache = msal.SerializableTokenCache()
-    if TOKEN_CACHE_FILE.exists():
-        cache.deserialize(TOKEN_CACHE_FILE.read_text())
+    if "msal_cache" in st.session_state:
+        cache.deserialize(st.session_state.msal_cache)
     return cache
 
 
 def _save_cache(cache):
-    """Persist cache to disk if it changed."""
+    """Persist cache to session state if it changed."""
     if cache.has_state_changed:
-        TOKEN_CACHE_FILE.write_text(cache.serialize())
+        st.session_state.msal_cache = cache.serialize()
 
 
 def get_access_token():
     """Get a valid access token, using cached token or device code flow.
 
     Returns the access token string, or None if auth fails.
-    Displays device code instructions in the Streamlit sidebar when needed.
+    Each browser session gets its own authentication.
     """
     cache = _build_cache()
     app = msal.PublicClientApplication(
