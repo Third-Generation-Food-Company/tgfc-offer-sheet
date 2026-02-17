@@ -8,15 +8,18 @@ load_dotenv(Path(__file__).parent / ".env")
 
 
 def _get(key, default=""):
-    """Try env vars first, then st.secrets as fallback for cloud deployment."""
+    """Try st.secrets first (cloud), then env vars (local)."""
+    try:
+        import streamlit as st
+        val = st.secrets.get(key)
+        if val:
+            return str(val).strip()
+    except Exception:
+        pass
     val = os.getenv(key)
     if val:
         return val
-    try:
-        import streamlit as st
-        return st.secrets[key]
-    except Exception:
-        return default
+    return default
 
 
 CLIENT_ID = _get("AZURE_CLIENT_ID")
