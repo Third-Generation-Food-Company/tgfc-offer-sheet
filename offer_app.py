@@ -93,16 +93,22 @@ else:
         from offer_sheet import _get_dropbox_root_namespace
         if hasattr(_get_dropbox_root_namespace, "_cached"):
             del _get_dropbox_root_namespace._cached
-        # Save to .env for persistence
+        # Save to .env for persistence (local only)
         env_path = Path(__file__).parent / ".env"
-        env_text = env_path.read_text()
-        import re
-        env_text = re.sub(
-            r"DROPBOX_TOKEN=.*",
-            f"DROPBOX_TOKEN={new_token}",
-            env_text,
-        )
-        env_path.write_text(env_text)
+        if env_path.exists():
+            import re
+            env_text = env_path.read_text()
+            env_text = re.sub(
+                r"DROPBOX_TOKEN=.*",
+                f"DROPBOX_TOKEN={new_token}",
+                env_text,
+            )
+            env_path.write_text(env_text)
+        else:
+            st.sidebar.info(
+                "Token active for this session. Update **DROPBOX_TOKEN** "
+                "in Streamlit Cloud secrets for permanent change."
+            )
         st.sidebar.success("Token updated!")
         st.rerun()
 

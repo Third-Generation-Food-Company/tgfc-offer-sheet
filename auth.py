@@ -1,60 +1,33 @@
-"""Microsoft Graph API authentication via MSAL Device Code Flow."""
+"""Microsoft Graph API authentication via MSAL Client Credentials Flow.
+
+Uses a client secret so the app authenticates itself — no user sign-in needed.
+"""
 
 import msal
 import streamlit as st
-from config import CLIENT_ID, TENANT_ID, AUTHORITY, SCOPES
-
-
-def _build_cache():
-    """Load or create a per-session token cache."""
-    cache = msal.SerializableTokenCache()
-    if "msal_cache" in st.session_state:
-        cache.deserialize(st.session_state.msal_cache)
-    return cache
-
-
-def _save_cache(cache):
-    """Persist cache to session state if it changed."""
-    if cache.has_state_changed:
-        st.session_state.msal_cache = cache.serialize()
+from config import CLIENT_ID, TENANT_ID, CLIENT_SECRET, AUTHORITY, SCOPES
 
 
 def get_access_token():
-    """Get a valid access token, using cached token or device code flow.
+    """Get a valid access token using client credentials (app-only).
 
     Returns the access token string, or None if auth fails.
-    Each browser session gets its own authentication.
+    No user interaction required.
     """
-    cache = _build_cache()
-    app = msal.PublicClientApplication(
-        CLIENT_ID, authority=AUTHORITY, token_cache=cache
-    )
-
-    # Try silent acquisition first
-    accounts = app.get_accounts()
-    if accounts:
-        result = app.acquire_token_silent(SCOPES, account=accounts[0])
-        if result and "access_token" in result:
-            _save_cache(cache)
-            return result["access_token"]
-
-    # Fall back to device code flow
-    flow = app.initiate_device_flow(scopes=SCOPES)
-    if "user_code" not in flow:
-        st.error(f"Auth error: {flow.get('error_description', 'Unknown error')}")
+    if not CLIENT_SECRET:
+        st.error(
+            "**AZURE_CLIENT_SECRET** is not configured. "
+            "Add it to your .env file or Streamlit Cloud secrets."
+        )
         return None
 
-    # Show device code in sidebar
-    with st.sidebar:
-        st.info(
-            f"**Sign in to Microsoft**\n\n"
-            f"1. Go to [{flow['verification_uri']}]({flow['verification_uri']})\n"
-            f"2. Enter code: **{flow['user_code']}**\n\n"
-            f"Waiting for sign-in..."
-        )
+    app = msal.ConfidentialClientApplication(
+        CLIENT_ID,
+        authority=AUTHORITY,
+        client_credential=CLIENT_SECRET,
+    )
 
-    result = app.acquire_token_by_device_flow(flow)
-    _save_cache(cache)
+    result = app.acquire_token_for_client(scopes=SCOPES)
 
     if "access_token" in result:
         return result["access_token"]

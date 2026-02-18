@@ -898,8 +898,14 @@ def create_outlook_draft(access_token, items, images=None, specs=None,
         "attachments": graph_attachments,
     }
 
+    # Use /users/{email}/messages for app-only auth, fall back to /me
+    if prepared_by and prepared_by.get("email"):
+        mailbox = f"users/{prepared_by['email']}"
+    else:
+        mailbox = "me"
+
     resp = requests.post(
-        "https://graph.microsoft.com/v1.0/me/messages",
+        f"https://graph.microsoft.com/v1.0/{mailbox}/messages",
         headers={
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json",
