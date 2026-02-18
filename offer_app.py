@@ -75,7 +75,20 @@ if "dropbox_token" not in st.session_state:
     from config import DROPBOX_TOKEN
     st.session_state.dropbox_token = DROPBOX_TOKEN
 
+# Auto-refresh on startup if token is missing or expired
+from offer_sheet import _refresh_dropbox_token
+if not st.session_state.get("dropbox_token"):
+    refreshed = _refresh_dropbox_token()
+    if refreshed:
+        st.session_state.dropbox_token = refreshed
+
 dbx_valid = check_dropbox_token()
+# If check failed, try one more refresh
+if not dbx_valid:
+    refreshed = _refresh_dropbox_token()
+    if refreshed:
+        st.session_state.dropbox_token = refreshed
+        dbx_valid = True
 if dbx_valid:
     st.sidebar.success("Dropbox connected")
 else:
