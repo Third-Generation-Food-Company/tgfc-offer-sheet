@@ -709,7 +709,7 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
             # Build product card: centered header + image, then centered data table
             product_html += f"""
 <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;background-color:#ffffff;">
-    <tr><td style="text-align:center;padding:10px 12px;font-size:15px;font-weight:700;color:#1a365d;background-color:#edf2f7;border-bottom:2px solid #2c5282;">{desc}</td></tr>"""
+    <tr><td style="text-align:center;padding:10px 12px 14px;font-size:15px;font-weight:700;color:#1a365d;background-color:#edf2f7;">{desc}</td></tr>"""
             if img_html:
                 product_html += f"""
     <tr><td style="text-align:center;padding:12px;">{img_html}</td></tr>"""
@@ -732,13 +732,23 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
                 ("SPEC SHEET", spec_note),
                 ("NOTES", notes),
             ]
+            row_idx = 0
             for label, value in fields:
                 if value:
+                    if row_idx % 2 == 0:
+                        bg = "#ffffff"
+                        label_color = "#2c5282"
+                        val_color = "#333333"
+                    else:
+                        bg = "#2c5282"
+                        label_color = "#ffffff"
+                        val_color = "#ffffff"
                     product_html += f"""
-            <tr>
-                <td style="padding:8px 14px;border-bottom:1px solid #edf2f7;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;vertical-align:middle;">{label}</td>
-                <td style="padding:8px 14px;border-bottom:1px solid #edf2f7;font-size:13px;color:#333;vertical-align:middle;">{value}</td>
+            <tr style="background-color:{bg};">
+                <td style="padding:8px 14px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:700;color:{label_color};white-space:nowrap;vertical-align:middle;">{label}</td>
+                <td style="padding:8px 14px;border-bottom:1px solid #e2e8f0;font-size:13px;color:{val_color};vertical-align:middle;">{value}</td>
             </tr>"""
+                    row_idx += 1
 
             product_html += """
         </table>
