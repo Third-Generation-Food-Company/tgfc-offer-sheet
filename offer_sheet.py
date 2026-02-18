@@ -735,18 +735,11 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
             row_idx = 0
             for label, value in fields:
                 if value:
-                    if row_idx % 2 == 0:
-                        bg = "#ffffff"
-                        label_color = "#2c5282"
-                        val_color = "#333333"
-                    else:
-                        bg = "#2c5282"
-                        label_color = "#ffffff"
-                        val_color = "#ffffff"
+                    bg = "#edf2f7" if row_idx % 2 == 0 else "#ffffff"
                     product_html += f"""
             <tr style="background-color:{bg};">
-                <td style="padding:8px 14px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:700;color:{label_color};white-space:nowrap;vertical-align:middle;">{label}</td>
-                <td style="padding:8px 14px;border-bottom:1px solid #e2e8f0;font-size:13px;color:{val_color};vertical-align:middle;">{value}</td>
+                <td style="padding:8px 14px;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;vertical-align:middle;">{label}</td>
+                <td style="padding:8px 14px;font-size:13px;color:#333;vertical-align:middle;">{value}</td>
             </tr>"""
                     row_idx += 1
 
