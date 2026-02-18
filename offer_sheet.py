@@ -7,7 +7,10 @@ import requests
 import streamlit as st
 from datetime import date
 from pathlib import Path
-from config import SHAREPOINT_FILE_URL, DROPBOX_TOKEN
+from config import (
+    SHAREPOINT_FILE_URL, DROPBOX_TOKEN,
+    DROPBOX_APP_KEY, DROPBOX_APP_SECRET, DROPBOX_REFRESH_TOKEN,
+)
 
 LOGO_PATH = Path(__file__).parent / "tgfc_logo.png"
 
@@ -41,16 +44,47 @@ def _dropbox_path_from_url(url: str) -> str:
     return ""
 
 
-def _get_active_dropbox_token() -> str:
-    """Get the current Dropbox token — prefers session state over .env."""
+def _refresh_dropbox_token() -> str:
+    """Use the refresh token to get a new short-lived access token."""
+    if not (DROPBOX_APP_KEY and DROPBOX_APP_SECRET and DROPBOX_REFRESH_TOKEN):
+        return ""
     try:
-        import streamlit as st
+        resp = requests.post(
+            "https://api.dropboxapi.com/oauth2/token",
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": DROPBOX_REFRESH_TOKEN,
+                "client_id": DROPBOX_APP_KEY,
+                "client_secret": DROPBOX_APP_SECRET,
+            },
+            timeout=15,
+        )
+        if resp.status_code == 200:
+            token = resp.json().get("access_token", "")
+            try:
+                st.session_state.dropbox_token = token
+            except Exception:
+                pass
+            return token
+    except Exception:
+        pass
+    return ""
+
+
+def _get_active_dropbox_token() -> str:
+    """Get a valid Dropbox token, auto-refreshing if needed."""
+    # Check session state first
+    try:
         token = st.session_state.get("dropbox_token", "")
         if token:
             return token
     except Exception:
         pass
-    return DROPBOX_TOKEN
+    # Try static token from config
+    if DROPBOX_TOKEN:
+        return DROPBOX_TOKEN
+    # Auto-refresh using refresh token
+    return _refresh_dropbox_token()
 
 
 def _get_dropbox_root_namespace() -> str:
@@ -82,7 +116,7 @@ def _get_dropbox_root_namespace() -> str:
 
 
 def check_dropbox_token() -> bool:
-    """Check if the current Dropbox token is valid. Returns True if valid."""
+    """Check if the current Dropbox token is valid. Auto-refreshes if needed."""
     token = _get_active_dropbox_token()
     if not token:
         return False
@@ -92,7 +126,13 @@ def check_dropbox_token() -> bool:
             headers={"Authorization": f"Bearer {token}"},
             timeout=10,
         )
-        return resp.status_code == 200
+        if resp.status_code == 200:
+            return True
+        # Token expired — try to refresh
+        new_token = _refresh_dropbox_token()
+        if new_token:
+            return True
+        return False
     except Exception:
         return False
 
