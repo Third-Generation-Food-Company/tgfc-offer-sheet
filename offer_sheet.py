@@ -717,7 +717,7 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
             # Data table — centered under image, left-justified content
             product_html += f"""
     <tr><td style="text-align:center;padding:0 12px 12px;">
-        <table cellpadding="0" cellspacing="0" style="margin:0 auto;border:1px solid #e2e8f0;">"""
+        <table cellpadding="0" cellspacing="0" style="margin:0 auto;border:2px solid #2c5282;border-radius:4px;">"""
 
             fields = [
                 ("ITEM #", item_num),
