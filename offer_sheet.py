@@ -709,13 +709,14 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
             # Build product card: centered header + image, then centered data table
             product_html += f"""
 <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;background-color:#ffffff;">
-    <tr><td style="text-align:center;padding:10px 12px 14px;font-size:15px;font-weight:700;color:#1a365d;background-color:#edf2f7;">{desc}</td></tr>"""
+    <tr><td style="text-align:center;padding:6px 12px;font-size:14px;font-weight:700;color:#1a365d;background-color:#edf2f7;">{desc}</td></tr>"""
             if img_html:
                 product_html += f"""
     <tr><td style="text-align:center;padding:12px;">{img_html}</td></tr>"""
 
-            # Data table — centered under image, left-justified content
+            # Blank space between header/image and data table
             product_html += f"""
+    <tr><td style="padding:8px 0;"></td></tr>
     <tr><td style="text-align:center;padding:0 12px 12px;">
         <table cellpadding="0" cellspacing="0" style="margin:0 auto;border:2px solid #2c5282;border-radius:4px;">"""
 
@@ -735,11 +736,18 @@ def _build_email_content(items, images=None, specs=None, company_info=None, prep
             row_idx = 0
             for label, value in fields:
                 if value:
-                    bg = "#edf2f7" if row_idx % 2 == 0 else "#ffffff"
+                    if row_idx % 2 == 0:
+                        bg = "#edf2f7"
+                        label_color = "#1a365d"
+                        val_color = "#1a365d"
+                    else:
+                        bg = "#2c5282"
+                        label_color = "#ffffff"
+                        val_color = "#ffffff"
                     product_html += f"""
             <tr style="background-color:{bg};">
-                <td style="padding:8px 14px;font-size:11px;font-weight:700;color:#2c5282;white-space:nowrap;vertical-align:middle;">{label}</td>
-                <td style="padding:8px 14px;font-size:13px;color:#333;vertical-align:middle;">{value}</td>
+                <td style="padding:8px 14px;font-size:11px;font-weight:700;color:{label_color};white-space:nowrap;vertical-align:middle;">{label}</td>
+                <td style="padding:8px 14px;font-size:13px;color:{val_color};vertical-align:middle;">{value}</td>
             </tr>"""
                     row_idx += 1
 
