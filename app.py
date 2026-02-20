@@ -49,9 +49,44 @@ def kpi_card(label, value, sub=""):
 
 
 # ---------------------------------------------------------------------------
+# Access Control
+# ---------------------------------------------------------------------------
+AUTHORIZED_EMAILS = [
+    "mitch@thetgfc.com",
+    "max@thetgfc.com",
+    "taylor@thetgfc.com",
+    "garygoldberger50@gmail.com",
+]
+
+if "authenticated" not in st.session_state:
+    st.session_state.authenticated = False
+
+if not st.session_state.authenticated:
+    st.title("TGFC Dashboard")
+    st.markdown("Please sign in to access the dashboard.")
+    with st.form("login_form"):
+        email = st.text_input("Email").strip().lower()
+        password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Sign In")
+    if submitted:
+        try:
+            dashboard_pw = st.secrets.get("DASHBOARD_PASSWORD", "")
+        except Exception:
+            import os
+            dashboard_pw = os.getenv("DASHBOARD_PASSWORD", "")
+        if email in AUTHORIZED_EMAILS and password == dashboard_pw:
+            st.session_state.authenticated = True
+            st.session_state.user_email = email
+            st.rerun()
+        else:
+            st.error("Invalid email or password.")
+    st.stop()
+
+# ---------------------------------------------------------------------------
 # Authentication
 # ---------------------------------------------------------------------------
 st.sidebar.title("TGFC Dashboard")
+st.sidebar.caption(f"Signed in as {st.session_state.get('user_email', '')}")
 
 token = get_access_token()
 if not token:
