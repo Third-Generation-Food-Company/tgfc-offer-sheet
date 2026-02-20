@@ -324,6 +324,104 @@ with tab1:
             )
             st.plotly_chart(fig_vend, use_container_width=True)
 
+    # ----- Operational Recommendations -----
+    st.markdown("---")
+    st.subheader("Operational Recommendations")
+
+    recs = []
+
+    # 1. Low-margin customers (below 10%)
+    cust_margins = df.groupby("customer_clean").agg(
+        revenue=("Total Revenue_num", "sum"),
+        profit=("Profit_num", "sum"),
+    ).reset_index()
+    cust_margins["margin"] = cust_margins["profit"] / cust_margins["revenue"].where(
+        cust_margins["revenue"] > 0, 1
+    )
+    low_margin_custs = cust_margins[
+        (cust_margins["margin"] < 0.10) & (cust_margins["revenue"] > 1000)
+    ].sort_values("margin")
+    for _, row in low_margin_custs.iterrows():
+        recs.append({
+            "type": "warning",
+            "area": "Customer",
+            "detail": f"**{row['customer_clean']}** has a {format_pct(row['margin'])} margin on {format_currency(row['revenue'])} revenue. Review pricing or product mix.",
+        })
+
+    # 2. High freight % carriers (above 15% of revenue)
+    carrier_costs = df.groupby("carrier").agg(
+        revenue=("Total Revenue_num", "sum"),
+        freight=("Freight_num", "sum"),
+    ).reset_index()
+    carrier_costs["freight_pct"] = carrier_costs["freight"] / carrier_costs["revenue"].where(
+        carrier_costs["revenue"] > 0, 1
+    )
+    high_freight = carrier_costs[
+        (carrier_costs["freight_pct"] > 0.15) & (carrier_costs["revenue"] > 1000)
+    ].sort_values("freight_pct", ascending=False)
+    for _, row in high_freight.iterrows():
+        recs.append({
+            "type": "warning",
+            "area": "Carrier",
+            "detail": f"**{row['carrier']}** freight is {format_pct(row['freight_pct'])} of revenue ({format_currency(row['freight'])}). Consider negotiating rates or switching carriers.",
+        })
+
+    # 3. Low-margin vendors (below 8%)
+    vend_margins = df.groupby("vendor_clean").agg(
+        revenue=("Total Revenue_num", "sum"),
+        profit=("Profit_num", "sum"),
+    ).reset_index()
+    vend_margins["margin"] = vend_margins["profit"] / vend_margins["revenue"].where(
+        vend_margins["revenue"] > 0, 1
+    )
+    low_margin_vends = vend_margins[
+        (vend_margins["margin"] < 0.08) & (vend_margins["revenue"] > 1000)
+    ].sort_values("margin")
+    for _, row in low_margin_vends.iterrows():
+        recs.append({
+            "type": "warning",
+            "area": "Vendor",
+            "detail": f"**{row['vendor_clean']}** has a {format_pct(row['margin'])} margin on {format_currency(row['revenue'])} revenue. Review COGS or negotiate better pricing.",
+        })
+
+    # 4. Top performers (highlight what's working)
+    top_margin_custs = cust_margins[
+        (cust_margins["margin"] > 0.20) & (cust_margins["revenue"] > 5000)
+    ].sort_values("margin", ascending=False).head(3)
+    for _, row in top_margin_custs.iterrows():
+        recs.append({
+            "type": "success",
+            "area": "Customer",
+            "detail": f"**{row['customer_clean']}** is a top performer at {format_pct(row['margin'])} margin on {format_currency(row['revenue'])} revenue.",
+        })
+
+    # 5. Month-over-month decline
+    if len(monthly) >= 2:
+        last_month = monthly.iloc[-1]
+        prev_month = monthly.iloc[-2]
+        if prev_month["revenue"] > 0:
+            rev_change = (last_month["revenue"] - prev_month["revenue"]) / prev_month["revenue"]
+            if rev_change < -0.15:
+                recs.append({
+                    "type": "error",
+                    "area": "Trend",
+                    "detail": f"Revenue dropped **{format_pct(abs(rev_change))}** from {prev_month['month_label']} to {last_month['month_label']} ({format_currency(prev_month['revenue'])} → {format_currency(last_month['revenue'])}). Investigate cause.",
+                })
+            elif rev_change > 0.15:
+                recs.append({
+                    "type": "success",
+                    "area": "Trend",
+                    "detail": f"Revenue grew **{format_pct(rev_change)}** from {prev_month['month_label']} to {last_month['month_label']}.",
+                })
+
+    # Display recommendations
+    if recs:
+        for rec in recs:
+            icon = {"warning": ":orange[**!**]", "error": ":red[**!!**]", "success": ":green[**+**]"}.get(rec["type"], "")
+            st.markdown(f"{icon} **{rec['area']}** — {rec['detail']}")
+    else:
+        st.success("All metrics look healthy — no action items at this time.")
+
 
 # ============================= TAB 2: CUSTOMER ANALYSIS ====================
 with tab2:
