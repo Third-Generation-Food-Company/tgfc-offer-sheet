@@ -130,6 +130,7 @@ else:
 # ---------------------------------------------------------------------------
 TEAM_MEMBERS = {
     "Mitch Goldberger": {"email": "mitch@thetgfc.com", "phone": "651-497-8067"},
+    "Max Goldberger": {"email": "max@thetgfc.com", "phone": "612-803-1321"},
     "Taylor Derrickson": {"email": "taylor@thetgfc.com", "phone": "727-657-0683"},
     "Gary Goldberger": {"email": "garygoldberger50@gmail.com", "phone": "612-619-6039"},
 }
