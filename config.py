@@ -13,9 +13,11 @@ def _get(key, default=""):
     """Try st.secrets first (cloud), then env vars (local)."""
     try:
         import streamlit as st
-        val = st.secrets.get(key)
+        val = st.secrets[key]
         if val:
             return str(val).strip()
+    except (KeyError, AttributeError, FileNotFoundError):
+        pass
     except Exception:
         pass
     val = os.getenv(key)
