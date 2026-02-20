@@ -230,8 +230,12 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
 with tab1:
     st.header("Executive Overview")
 
-    # KPI row
+    # KPI row 1 — core metrics
     c1, c2, c3, c4, c5 = st.columns(5)
+    rev_per_lb = total_revenue / total_pounds if total_pounds > 0 else 0
+    profit_per_lb = total_profit / total_pounds if total_pounds > 0 else 0
+    freight_per_lb = total_freight / total_pounds if total_pounds > 0 else 0
+    avg_order = total_revenue / load_count if load_count > 0 else 0
     with c1:
         kpi_card("Total Revenue", format_currency(total_revenue))
     with c2:
@@ -243,12 +247,49 @@ with tab1:
     with c5:
         kpi_card("Unique POs", format_number(load_count))
 
+    # KPI row 2 — efficiency metrics
+    e1, e2, e3, e4, e5 = st.columns(5)
+    with e1:
+        kpi_card("Rev / Pound", f"${rev_per_lb:.4f}")
+    with e2:
+        kpi_card("Profit / Pound", f"${profit_per_lb:.4f}")
+    with e3:
+        kpi_card("Freight / Pound", f"${freight_per_lb:.4f}")
+    with e4:
+        kpi_card("Avg Order Size", format_currency(avg_order))
+    with e5:
+        kpi_card("Total Freight", format_currency(total_freight))
+
+    # KPI row 3 — concentration risk
+    cust_rev = df.groupby("customer_clean")["Total Revenue_num"].sum().sort_values(ascending=False)
+    top3_cust_pct = cust_rev.head(3).sum() / total_revenue if total_revenue > 0 else 0
+    vend_cogs = df.groupby("vendor_clean")["Total COGS_num"].sum().sort_values(ascending=False)
+    top3_vend_pct = vend_cogs.head(3).sum() / total_cogs if total_cogs > 0 else 0
+    num_customers = df["customer_clean"].nunique()
+    num_vendors = df["vendor_clean"].nunique()
+    num_carriers = df["carrier"].nunique()
+
+    r1, r2, r3, r4, r5 = st.columns(5)
+    with r1:
+        kpi_card("Top 3 Customer %", format_pct(top3_cust_pct), "of revenue")
+    with r2:
+        kpi_card("Top 3 Vendor %", format_pct(top3_vend_pct), "of COGS")
+    with r3:
+        kpi_card("Active Customers", format_number(num_customers))
+    with r4:
+        kpi_card("Active Vendors", format_number(num_vendors))
+    with r5:
+        kpi_card("Active Carriers", format_number(num_carriers))
+
     st.markdown("---")
 
     # Monthly revenue & profit chart
     monthly = df.dropna(subset=["month"]).groupby(["month", "month_label"]).agg(
         revenue=("Total Revenue_num", "sum"),
         profit=("Profit_num", "sum"),
+        pounds=("Pounds_num", "sum"),
+        freight=("Freight_num", "sum"),
+        loads=("po_num", "nunique"),
     ).reset_index().sort_values("month")
 
     if len(monthly) > 0:
@@ -269,22 +310,65 @@ with tab1:
         )
         st.plotly_chart(fig_monthly, use_container_width=True)
 
-    # Margin trend
+    # Efficiency trends side by side
     if len(monthly) > 0:
         monthly["margin"] = monthly["profit"] / monthly["revenue"].where(
             monthly["revenue"] > 0, 1
         )
-        fig_margin = px.line(
-            monthly, x="month_label", y="margin",
-            title="Margin Trend by Month",
+        monthly["rev_per_lb"] = monthly["revenue"] / monthly["pounds"].where(
+            monthly["pounds"] > 0, 1
+        )
+        monthly["freight_per_lb"] = monthly["freight"] / monthly["pounds"].where(
+            monthly["pounds"] > 0, 1
+        )
+        monthly["avg_order"] = monthly["revenue"] / monthly["loads"].where(
+            monthly["loads"] > 0, 1
+        )
+
+        eff_left, eff_right = st.columns(2)
+        with eff_left:
+            fig_margin = px.line(
+                monthly, x="month_label", y="margin",
+                title="Margin Trend",
+                markers=True,
+            )
+            fig_margin.update_layout(
+                yaxis_tickformat=".1%", height=280,
+                margin=dict(t=40, b=30),
+            )
+            fig_margin.update_traces(line_color="#2c5282")
+            st.plotly_chart(fig_margin, use_container_width=True)
+
+        with eff_right:
+            fig_rpl = go.Figure()
+            fig_rpl.add_trace(go.Scatter(
+                x=monthly["month_label"], y=monthly["rev_per_lb"],
+                name="Rev/Lb", mode="lines+markers", line=dict(color="#2c5282"),
+            ))
+            fig_rpl.add_trace(go.Scatter(
+                x=monthly["month_label"], y=monthly["freight_per_lb"],
+                name="Freight/Lb", mode="lines+markers", line=dict(color="#e53e3e"),
+            ))
+            fig_rpl.update_layout(
+                title="Revenue & Freight per Pound",
+                yaxis_tickformat="$.4f", height=280,
+                margin=dict(t=40, b=30),
+            )
+            st.plotly_chart(fig_rpl, use_container_width=True)
+
+    # Average Order Size trend
+    if len(monthly) > 0:
+        fig_order = px.line(
+            monthly, x="month_label", y="avg_order",
+            title="Average Order Size Trend",
             markers=True,
         )
-        fig_margin.update_layout(
-            yaxis_tickformat=".1%", height=280,
+        fig_order.update_layout(
+            yaxis_tickformat="$,.0f", height=250,
             margin=dict(t=40, b=30),
         )
-        fig_margin.update_traces(line_color="#2c5282")
-        st.plotly_chart(fig_margin, use_container_width=True)
+        fig_order.update_traces(line_color="#48bb78")
+        st.plotly_chart(fig_order, use_container_width=True)
 
     # Top 5 customers and vendors side by side
     col_left, col_right = st.columns(2)
@@ -323,6 +407,111 @@ with tab1:
                 yaxis_title="",
             )
             st.plotly_chart(fig_vend, use_container_width=True)
+
+    # ----- Seasonal Heatmap -----
+    st.markdown("---")
+    seasonal_data = df.dropna(subset=["date_parsed"]).copy()
+    if len(seasonal_data) > 0:
+        seasonal_data["_year"] = seasonal_data["date_parsed"].dt.year
+        seasonal_data["_month_num"] = seasonal_data["date_parsed"].dt.month
+        seasonal_pivot = seasonal_data.groupby(["_year", "_month_num"])["Total Revenue_num"].sum().reset_index()
+        seasonal_pivot = seasonal_pivot.pivot(index="_year", columns="_month_num", values="Total Revenue_num").fillna(0)
+        month_names = {1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "Jun",
+                       7: "Jul", 8: "Aug", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dec"}
+        seasonal_pivot.columns = [month_names.get(c, c) for c in seasonal_pivot.columns]
+        fig_heat = go.Figure(data=go.Heatmap(
+            z=seasonal_pivot.values,
+            x=seasonal_pivot.columns.tolist(),
+            y=[str(y) for y in seasonal_pivot.index],
+            colorscale="Blues",
+            text=[[format_currency(v) for v in row] for row in seasonal_pivot.values],
+            texttemplate="%{text}",
+            textfont={"size": 10},
+        ))
+        fig_heat.update_layout(
+            title="Seasonal Revenue Heatmap",
+            height=200 + 40 * len(seasonal_pivot),
+            margin=dict(t=40, b=20),
+        )
+        st.plotly_chart(fig_heat, use_container_width=True)
+
+    # ----- Product Category Trends -----
+    cat_monthly = df.dropna(subset=["month"]).groupby(
+        ["month", "month_label", "product_category"]
+    ).agg(revenue=("Total Revenue_num", "sum")).reset_index().sort_values("month")
+    if len(cat_monthly) > 0:
+        fig_cat = px.area(
+            cat_monthly, x="month_label", y="revenue", color="product_category",
+            title="Product Category Mix Over Time",
+        )
+        fig_cat.update_layout(
+            yaxis_tickformat="$,.0f", height=350,
+            margin=dict(t=40, b=30),
+            legend_title="Category",
+        )
+        st.plotly_chart(fig_cat, use_container_width=True)
+
+    # ----- Freight Efficiency by Carrier -----
+    carrier_eff = df.groupby("carrier").agg(
+        freight=("Freight_num", "sum"),
+        pounds=("Pounds_num", "sum"),
+        loads=("po_num", "nunique"),
+    ).reset_index()
+    carrier_eff["freight_per_lb"] = carrier_eff["freight"] / carrier_eff["pounds"].where(
+        carrier_eff["pounds"] > 0, 1
+    )
+    carrier_eff = carrier_eff[carrier_eff["pounds"] > 0].sort_values("freight_per_lb")
+    if len(carrier_eff) > 0:
+        fig_frt = px.bar(
+            carrier_eff, y="carrier", x="freight_per_lb",
+            orientation="h", title="Freight Cost per Pound by Carrier",
+            color_discrete_sequence=["#e53e3e"],
+            hover_data={"pounds": ":,.0f", "loads": True},
+        )
+        fig_frt.update_layout(
+            xaxis_tickformat="$.4f", height=max(250, 30 * len(carrier_eff)),
+            margin=dict(t=40, b=20),
+            yaxis_title="", xaxis_title="Freight / Lb",
+        )
+        st.plotly_chart(fig_frt, use_container_width=True)
+
+    # ----- Customer Activity Tracker -----
+    if len(df.dropna(subset=["date_parsed"])) > 0:
+        latest_date = df["date_parsed"].max()
+        cust_last = df.dropna(subset=["date_parsed"]).groupby("customer_clean")["date_parsed"].max().reset_index()
+        cust_last.columns = ["Customer", "Last Order"]
+        cust_last["Days Since"] = (latest_date - cust_last["Last Order"]).dt.days
+        cust_last = cust_last.sort_values("Days Since", ascending=False)
+        inactive = cust_last[cust_last["Days Since"] > 60]
+        if len(inactive) > 0:
+            st.markdown("---")
+            st.subheader("Customer Activity Tracker")
+            st.caption("Customers with no orders in 60+ days")
+            inactive_display = inactive.copy()
+            inactive_display["Last Order"] = inactive_display["Last Order"].dt.strftime("%m/%d/%Y")
+            st.dataframe(inactive_display, hide_index=True, use_container_width=True)
+
+    # ----- Vendor Dependency -----
+    st.markdown("---")
+    st.subheader("Concentration Risk")
+    conc_left, conc_right = st.columns(2)
+    with conc_left:
+        cust_conc = df.groupby("customer_clean")["Total Revenue_num"].sum().sort_values(ascending=False).reset_index()
+        cust_conc.columns = ["Customer", "Revenue"]
+        cust_conc["Cumulative %"] = cust_conc["Revenue"].cumsum() / cust_conc["Revenue"].sum()
+        cust_conc["Revenue"] = cust_conc["Revenue"].apply(format_currency)
+        cust_conc["Cumulative %"] = cust_conc["Cumulative %"].apply(format_pct)
+        st.markdown("**Customer Revenue Concentration**")
+        st.dataframe(cust_conc.head(10), hide_index=True, use_container_width=True)
+
+    with conc_right:
+        vend_conc = df.groupby("vendor_clean")["Total COGS_num"].sum().sort_values(ascending=False).reset_index()
+        vend_conc.columns = ["Vendor", "COGS"]
+        vend_conc["Cumulative %"] = vend_conc["COGS"].cumsum() / vend_conc["COGS"].sum()
+        vend_conc["COGS"] = vend_conc["COGS"].apply(format_currency)
+        vend_conc["Cumulative %"] = vend_conc["Cumulative %"].apply(format_pct)
+        st.markdown("**Vendor COGS Concentration**")
+        st.dataframe(vend_conc.head(10), hide_index=True, use_container_width=True)
 
     # ----- Operational Recommendations -----
     st.markdown("---")
