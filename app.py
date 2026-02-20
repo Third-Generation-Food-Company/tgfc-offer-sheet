@@ -217,11 +217,12 @@ load_count = df["po_num"].nunique()
 # ---------------------------------------------------------------------------
 # Tabs
 # ---------------------------------------------------------------------------
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "Executive Overview",
     "Customer Analysis",
     "Product Analysis",
     "Vendor Analysis",
+    "Carrier Analysis",
     "Period Comparison",
 ])
 
@@ -643,8 +644,147 @@ with tab4:
             st.dataframe(cb_display, hide_index=True, use_container_width=True)
 
 
-# ============================= TAB 5: PERIOD COMPARISON ====================
+# ============================= TAB 5: CARRIER ANALYSIS ====================
 with tab5:
+    st.header("Carrier Analysis")
+
+    # Summary table
+    carrier_agg = df.groupby("carrier").agg(
+        revenue=("Total Revenue_num", "sum"),
+        cogs=("Total COGS_num", "sum"),
+        profit=("Profit_num", "sum"),
+        pounds=("Pounds_num", "sum"),
+        loads=("po_num", "nunique"),
+        freight=("Freight_num", "sum"),
+    ).reset_index()
+    carrier_agg["margin"] = carrier_agg["profit"] / carrier_agg["revenue"].where(
+        carrier_agg["revenue"] > 0, 1
+    )
+    carrier_agg["avg_rev_per_load"] = carrier_agg["revenue"] / carrier_agg["loads"].where(
+        carrier_agg["loads"] > 0, 1
+    )
+    carrier_agg["freight_pct"] = carrier_agg["freight"] / carrier_agg["revenue"].where(
+        carrier_agg["revenue"] > 0, 1
+    )
+    carrier_agg = carrier_agg.sort_values("revenue", ascending=False)
+
+    # Display table
+    carr_display = carrier_agg[["carrier", "revenue", "profit", "margin", "pounds", "loads", "freight", "freight_pct"]].copy()
+    carr_display.columns = ["Carrier", "Revenue", "Profit", "Margin", "Pounds", "Loads", "Freight", "Freight %"]
+    carr_display["Revenue"] = carr_display["Revenue"].apply(format_currency)
+    carr_display["Profit"] = carr_display["Profit"].apply(format_currency)
+    carr_display["Margin"] = carr_display["Margin"].apply(format_pct)
+    carr_display["Pounds"] = carr_display["Pounds"].apply(format_number)
+    carr_display["Freight"] = carr_display["Freight"].apply(format_currency)
+    carr_display["Freight %"] = carr_display["Freight %"].apply(format_pct)
+    st.dataframe(carr_display, hide_index=True, use_container_width=True)
+
+    # Drill-down
+    st.markdown("---")
+    selected_carrier = st.selectbox(
+        "Select a carrier for detailed view:",
+        options=[""] + list(carrier_agg["carrier"]),
+        key="carrier_drill",
+    )
+
+    if selected_carrier:
+        carr_df = df[df["carrier"] == selected_carrier]
+        st.subheader(f"Detail: {selected_carrier}")
+
+        # KPIs
+        cr_rev = carr_df["Total Revenue_num"].sum()
+        cr_profit = carr_df["Profit_num"].sum()
+        cr_margin = cr_profit / cr_rev if cr_rev > 0 else 0
+        cr_freight = carr_df["Freight_num"].sum()
+
+        ck1, ck2, ck3, ck4 = st.columns(4)
+        with ck1:
+            kpi_card("Revenue", format_currency(cr_rev))
+        with ck2:
+            kpi_card("Profit", format_currency(cr_profit))
+        with ck3:
+            kpi_card("Margin", format_pct(cr_margin))
+        with ck4:
+            kpi_card("Freight", format_currency(cr_freight))
+
+        # Monthly trend + Customer mix
+        carr_monthly = carr_df.dropna(subset=["month"]).groupby(
+            ["month", "month_label"]
+        ).agg(
+            revenue=("Total Revenue_num", "sum"),
+            profit=("Profit_num", "sum"),
+        ).reset_index().sort_values("month")
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            if len(carr_monthly) > 0:
+                fig_ct = go.Figure()
+                fig_ct.add_trace(go.Bar(
+                    x=carr_monthly["month_label"], y=carr_monthly["revenue"],
+                    name="Revenue", marker_color="#2c5282",
+                ))
+                fig_ct.add_trace(go.Bar(
+                    x=carr_monthly["month_label"], y=carr_monthly["profit"],
+                    name="Profit", marker_color="#48bb78",
+                ))
+                fig_ct.update_layout(
+                    title=f"{selected_carrier} - Monthly Trend",
+                    barmode="group", height=300,
+                    yaxis_tickformat="$,.0f",
+                    margin=dict(t=40, b=30),
+                )
+                st.plotly_chart(fig_ct, use_container_width=True)
+
+        with col_b:
+            cust_mix = carr_df.groupby("customer_clean").agg(
+                revenue=("Total Revenue_num", "sum"),
+            ).reset_index()
+            if len(cust_mix) > 0:
+                fig_donut = px.pie(
+                    cust_mix, values="revenue", names="customer_clean",
+                    title=f"{selected_carrier} - Customer Mix",
+                    hole=0.45,
+                )
+                fig_donut.update_layout(height=300, margin=dict(t=40, b=20))
+                st.plotly_chart(fig_donut, use_container_width=True)
+
+        # Customer breakdown
+        cust_break = carr_df.groupby("customer_clean").agg(
+            revenue=("Total Revenue_num", "sum"),
+            profit=("Profit_num", "sum"),
+            loads=("po_num", "nunique"),
+        ).reset_index().sort_values("revenue", ascending=False)
+        cust_break["margin"] = cust_break["profit"] / cust_break["revenue"].where(
+            cust_break["revenue"] > 0, 1
+        )
+        cb_disp = cust_break.copy()
+        cb_disp.columns = ["Customer", "Revenue", "Profit", "Loads", "Margin"]
+        cb_disp["Revenue"] = cb_disp["Revenue"].apply(format_currency)
+        cb_disp["Profit"] = cb_disp["Profit"].apply(format_currency)
+        cb_disp["Margin"] = cb_disp["Margin"].apply(format_pct)
+        st.markdown(f"**Customer Breakdown for {selected_carrier}**")
+        st.dataframe(cb_disp, hide_index=True, use_container_width=True)
+
+        # Vendor breakdown
+        vend_break = carr_df.groupby("vendor_clean").agg(
+            revenue=("Total Revenue_num", "sum"),
+            profit=("Profit_num", "sum"),
+            loads=("po_num", "nunique"),
+        ).reset_index().sort_values("revenue", ascending=False)
+        vend_break["margin"] = vend_break["profit"] / vend_break["revenue"].where(
+            vend_break["revenue"] > 0, 1
+        )
+        vb_disp = vend_break.copy()
+        vb_disp.columns = ["Vendor", "Revenue", "Profit", "Loads", "Margin"]
+        vb_disp["Revenue"] = vb_disp["Revenue"].apply(format_currency)
+        vb_disp["Profit"] = vb_disp["Profit"].apply(format_currency)
+        vb_disp["Margin"] = vb_disp["Margin"].apply(format_pct)
+        st.markdown(f"**Vendor Breakdown for {selected_carrier}**")
+        st.dataframe(vb_disp, hide_index=True, use_container_width=True)
+
+
+# ============================= TAB 6: PERIOD COMPARISON ====================
+with tab6:
     st.header("Period Comparison")
 
     compare_by = st.radio(
