@@ -8,7 +8,7 @@ import streamlit as st
 from datetime import date
 from pathlib import Path
 from config import (
-    SHAREPOINT_FILE_URL, DROPBOX_TOKEN,
+    DROPBOX_TOKEN,
     DROPBOX_APP_KEY, DROPBOX_APP_SECRET, DROPBOX_REFRESH_TOKEN,
 )
 

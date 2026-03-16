@@ -1,8 +1,17 @@
 """One-time script to get a Dropbox refresh token."""
+import os
 import webbrowser
+from pathlib import Path
+from dotenv import load_dotenv
 
-APP_KEY = "7yelrur4v954tdl"
-APP_SECRET = "qrn93ir4fab5a7r"
+load_dotenv(Path(__file__).parent / ".env")
+
+APP_KEY = os.getenv("DROPBOX_APP_KEY", "")
+APP_SECRET = os.getenv("DROPBOX_APP_SECRET", "")
+
+if not APP_KEY or not APP_SECRET:
+    print("ERROR: Set DROPBOX_APP_KEY and DROPBOX_APP_SECRET in your .env file first.")
+    raise SystemExit(1)
 
 url = (
     f"https://www.dropbox.com/oauth2/authorize"
