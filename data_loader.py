@@ -125,6 +125,12 @@ def parse_po_log(excel_bytes: bytes) -> pd.DataFrame:
         (df["customer_clean"] != "") & (df["customer_clean"] != "nan")
     ].copy()
 
+    # Exclude non-vendor accounting codes from vendor column
+    _NON_VENDORS = {"NSF/PP", "NSF", "PP", "N/A", "NA", "NONE", "TBD", ""}
+    df["vendor_clean"] = df["vendor_clean"].apply(
+        lambda v: v if v.upper() not in _NON_VENDORS else ""
+    )
+
     # Add derived columns
     df["product_category"] = df["item_desc"].apply(categorize_product)
     df["quarter"] = df["date_parsed"].apply(

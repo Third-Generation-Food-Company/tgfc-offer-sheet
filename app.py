@@ -101,7 +101,11 @@ st.sidebar.success(f"Connected - {len(df)} line items loaded")
 # ---------------------------------------------------------------------------
 # Main page header & filters
 # ---------------------------------------------------------------------------
-st.title("TGFC Dashboard")
+_logo_col, _title_col = st.columns([0.15, 0.85])
+with _logo_col:
+    st.image("tgfc_logo.png", width=160)
+with _title_col:
+    st.title("TGFC Dashboard")
 
 # Refresh button in sidebar
 if st.sidebar.button("Refresh Data"):
@@ -204,6 +208,43 @@ with st.expander("Filters", expanded=True):
 st.caption(f"Showing {len(df)} line items")
 
 # ---------------------------------------------------------------------------
+# PDF Report Export (sidebar)
+# ---------------------------------------------------------------------------
+st.sidebar.markdown("---")
+st.sidebar.markdown("**Export**")
+if st.sidebar.button("Generate PDF Report", key="gen_pdf"):
+    with st.spinner("Building PDF report..."):
+        from report_pdf import generate_report_pdf
+
+        _parts = []
+        if "sel_customers" in dir() and sel_customers:
+            _parts.append(f"Customers: {', '.join(sel_customers[:3])}" +
+                          (f" +{len(sel_customers)-3} more" if len(sel_customers) > 3 else ""))
+        if "sel_vendors" in dir() and sel_vendors:
+            _parts.append(f"Vendors: {', '.join(sel_vendors[:3])}" +
+                          (f" +{len(sel_vendors)-3} more" if len(sel_vendors) > 3 else ""))
+        if "sel_categories" in dir() and sel_categories:
+            _parts.append(f"Categories: {', '.join(sel_categories)}")
+        if "sel_carriers" in dir() and sel_carriers:
+            _parts.append(f"Carriers: {', '.join(sel_carriers)}")
+        _filter_summary = "; ".join(_parts) if _parts else "No filters applied"
+
+        try:
+            _dr = (start_dt, end_dt) if quick_range != "All Time" else None
+        except NameError:
+            _dr = None
+
+        st.session_state.pdf_report = generate_report_pdf(df, _dr, _filter_summary)
+
+if st.session_state.get("pdf_report"):
+    st.sidebar.download_button(
+        label="Download PDF Report",
+        data=st.session_state.pdf_report,
+        file_name=f"TGFC_Report_{date.today().strftime('%Y%m%d')}.pdf",
+        mime="application/pdf",
+    )
+
+# ---------------------------------------------------------------------------
 # Compute metrics on filtered data
 # ---------------------------------------------------------------------------
 total_revenue = df["Total Revenue_num"].sum()
@@ -213,6 +254,7 @@ total_pounds = df["Pounds_num"].sum()
 total_freight = df["Freight_num"].sum()
 margin = total_profit / total_revenue if total_revenue > 0 else 0
 load_count = df["po_num"].nunique()
+MIN_ORDERS = 4  # Minimum POs to appear in analysis tables/charts
 
 # ---------------------------------------------------------------------------
 # Tabs
@@ -460,7 +502,7 @@ with tab1:
     carrier_eff["freight_per_lb"] = carrier_eff["freight"] / carrier_eff["pounds"].where(
         carrier_eff["pounds"] > 0, 1
     )
-    carrier_eff = carrier_eff[carrier_eff["pounds"] > 0].sort_values("freight_per_lb")
+    carrier_eff = carrier_eff[(carrier_eff["pounds"] > 0) & (carrier_eff["loads"] >= MIN_ORDERS)].sort_values("freight_per_lb")
     if len(carrier_eff) > 0:
         fig_frt = px.bar(
             carrier_eff, y="carrier", x="freight_per_lb",
@@ -478,8 +520,12 @@ with tab1:
     # ----- Customer Activity Tracker -----
     if len(df.dropna(subset=["date_parsed"])) > 0:
         latest_date = df["date_parsed"].max()
-        cust_last = df.dropna(subset=["date_parsed"]).groupby("customer_clean")["date_parsed"].max().reset_index()
-        cust_last.columns = ["Customer", "Last Order"]
+        cust_last = df.dropna(subset=["date_parsed"]).groupby("customer_clean").agg(
+            last_order=("date_parsed", "max"),
+            loads=("po_num", "nunique"),
+        ).reset_index()
+        cust_last = cust_last[cust_last["loads"] >= MIN_ORDERS]
+        cust_last.columns = ["Customer", "Last Order", "Total Orders"]
         cust_last["Days Since"] = (latest_date - cust_last["Last Order"]).dt.days
         cust_last = cust_last.sort_values("Days Since", ascending=False)
         inactive = cust_last[cust_last["Days Since"] > 60]
@@ -496,7 +542,12 @@ with tab1:
     st.subheader("Concentration Risk")
     conc_left, conc_right = st.columns(2)
     with conc_left:
-        cust_conc = df.groupby("customer_clean")["Total Revenue_num"].sum().sort_values(ascending=False).reset_index()
+        cust_conc = df.groupby("customer_clean").agg(
+            revenue=("Total Revenue_num", "sum"),
+            loads=("po_num", "nunique"),
+        ).reset_index()
+        cust_conc = cust_conc[cust_conc["loads"] >= MIN_ORDERS].sort_values("revenue", ascending=False)
+        cust_conc = cust_conc[["customer_clean", "revenue"]]
         cust_conc.columns = ["Customer", "Revenue"]
         cust_conc["Cumulative %"] = cust_conc["Revenue"].cumsum() / cust_conc["Revenue"].sum()
         cust_conc["Revenue"] = cust_conc["Revenue"].apply(format_currency)
@@ -505,7 +556,12 @@ with tab1:
         st.dataframe(cust_conc.head(10), hide_index=True, use_container_width=True)
 
     with conc_right:
-        vend_conc = df.groupby("vendor_clean")["Total COGS_num"].sum().sort_values(ascending=False).reset_index()
+        vend_conc = df.groupby("vendor_clean").agg(
+            cogs=("Total COGS_num", "sum"),
+            loads=("po_num", "nunique"),
+        ).reset_index()
+        vend_conc = vend_conc[vend_conc["loads"] >= MIN_ORDERS].sort_values("cogs", ascending=False)
+        vend_conc = vend_conc[["vendor_clean", "cogs"]]
         vend_conc.columns = ["Vendor", "COGS"]
         vend_conc["Cumulative %"] = vend_conc["COGS"].cumsum() / vend_conc["COGS"].sum()
         vend_conc["COGS"] = vend_conc["COGS"].apply(format_currency)
@@ -523,10 +579,12 @@ with tab1:
     cust_margins = df.groupby("customer_clean").agg(
         revenue=("Total Revenue_num", "sum"),
         profit=("Profit_num", "sum"),
+        loads=("po_num", "nunique"),
     ).reset_index()
     cust_margins["margin"] = cust_margins["profit"] / cust_margins["revenue"].where(
         cust_margins["revenue"] > 0, 1
     )
+    cust_margins = cust_margins[cust_margins["loads"] >= MIN_ORDERS]
     low_margin_custs = cust_margins[
         (cust_margins["margin"] < 0.10) & (cust_margins["revenue"] > 1000)
     ].sort_values("margin")
@@ -541,10 +599,12 @@ with tab1:
     carrier_costs = df.groupby("carrier").agg(
         revenue=("Total Revenue_num", "sum"),
         freight=("Freight_num", "sum"),
+        loads=("po_num", "nunique"),
     ).reset_index()
     carrier_costs["freight_pct"] = carrier_costs["freight"] / carrier_costs["revenue"].where(
         carrier_costs["revenue"] > 0, 1
     )
+    carrier_costs = carrier_costs[carrier_costs["loads"] >= MIN_ORDERS]
     high_freight = carrier_costs[
         (carrier_costs["freight_pct"] > 0.15) & (carrier_costs["revenue"] > 1000)
     ].sort_values("freight_pct", ascending=False)
@@ -559,10 +619,12 @@ with tab1:
     vend_margins = df.groupby("vendor_clean").agg(
         revenue=("Total Revenue_num", "sum"),
         profit=("Profit_num", "sum"),
+        loads=("po_num", "nunique"),
     ).reset_index()
     vend_margins["margin"] = vend_margins["profit"] / vend_margins["revenue"].where(
         vend_margins["revenue"] > 0, 1
     )
+    vend_margins = vend_margins[vend_margins["loads"] >= MIN_ORDERS]
     low_margin_vends = vend_margins[
         (vend_margins["margin"] < 0.08) & (vend_margins["revenue"] > 1000)
     ].sort_values("margin")
@@ -631,7 +693,7 @@ with tab2:
     cust_agg["avg_rev_per_load"] = cust_agg["revenue"] / cust_agg["loads"].where(
         cust_agg["loads"] > 0, 1
     )
-    cust_agg = cust_agg.sort_values("revenue", ascending=False)
+    cust_agg = cust_agg[cust_agg["loads"] >= MIN_ORDERS].sort_values("revenue", ascending=False)
 
     # Display table
     display_df = cust_agg[["customer_clean", "revenue", "profit", "margin", "pounds", "loads", "avg_rev_per_load"]].copy()
@@ -746,7 +808,7 @@ with tab3:
         prod_agg["revenue"] > 0, 1
     )
     prod_agg["pct_revenue"] = prod_agg["revenue"] / total_revenue if total_revenue > 0 else 0
-    prod_agg = prod_agg.sort_values("revenue", ascending=False)
+    prod_agg = prod_agg[prod_agg["loads"] >= MIN_ORDERS].sort_values("revenue", ascending=False)
 
     col_l, col_r = st.columns(2)
     with col_l:
@@ -820,7 +882,7 @@ with tab3:
         item_agg["margin"] = item_agg["profit"] / item_agg["revenue"].where(
             item_agg["revenue"] > 0, 1
         )
-        item_agg = item_agg.sort_values("revenue", ascending=False)
+        item_agg = item_agg[item_agg["loads"] >= MIN_ORDERS].sort_values("revenue", ascending=False)
         it_display = item_agg.copy()
         it_display.columns = ["Item", "Revenue", "Profit", "Pounds", "Loads", "Margin"]
         it_display["Revenue"] = it_display["Revenue"].apply(format_currency)
@@ -846,7 +908,7 @@ with tab4:
     vend_agg["margin"] = vend_agg["profit"] / vend_agg["revenue"].where(
         vend_agg["revenue"] > 0, 1
     )
-    vend_agg = vend_agg.sort_values("revenue", ascending=False)
+    vend_agg = vend_agg[vend_agg["loads"] >= MIN_ORDERS].sort_values("revenue", ascending=False)
 
     # Vendor table
     vd_display = vend_agg[["vendor_clean", "revenue", "profit", "margin", "pounds", "loads"]].copy()
@@ -953,7 +1015,7 @@ with tab5:
     carrier_agg["freight_pct"] = carrier_agg["freight"] / carrier_agg["revenue"].where(
         carrier_agg["revenue"] > 0, 1
     )
-    carrier_agg = carrier_agg.sort_values("revenue", ascending=False)
+    carrier_agg = carrier_agg[carrier_agg["loads"] >= MIN_ORDERS].sort_values("revenue", ascending=False)
 
     # Display table
     carr_display = carrier_agg[["carrier", "revenue", "profit", "margin", "pounds", "loads", "freight", "freight_pct"]].copy()
