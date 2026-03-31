@@ -47,6 +47,26 @@ st.set_page_config(
     layout="wide",
 )
 
+# ── Password Gate ──────────────────────────────────────────────────
+import os
+
+APP_PASSWORD = st.secrets.get("APP_PASSWORD", "") if hasattr(st, "secrets") else os.environ.get("APP_PASSWORD", "")
+
+if APP_PASSWORD:
+    if "authenticated" not in st.session_state:
+        st.session_state.authenticated = False
+
+    if not st.session_state.authenticated:
+        st.title("TGFC Offer Sheet Builder")
+        pw = st.text_input("Enter password to continue:", type="password")
+        if pw:
+            if pw == APP_PASSWORD:
+                st.session_state.authenticated = True
+                st.rerun()
+            else:
+                st.error("Incorrect password.")
+        st.stop()
+
 st.markdown("""<style>
     .kpi-card {
         background: #f7fafc;
